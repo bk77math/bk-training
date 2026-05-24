@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="BK Training"/>
+  <meta name="theme-color" content="#0a0a0a"/>
+  <title>BK Training</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body { background: #0a0a0a; color: #f0f0f0; font-family: system-ui, -apple-system, sans-serif; overscroll-behavior: none; }
+    body { padding-bottom: env(safe-area-inset-bottom); }
+    button { font-family: inherit; }
+  </style>
+  <script>
+  // ── SERVICE WORKER (inline) ──────────────────────────────────────────────
+  if ('serviceWorker' in navigator) {
+    const swCode = `
+      const CACHE = 'bk-training-v1';
+      self.addEventListener('install', e => {
+        e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/'])));
+        self.skipWaiting();
+      });
+      self.addEventListener('activate', e => {
+        e.waitUntil(clients.claim());
+      });
+      self.addEventListener('fetch', e => {
+        e.respondWith(
+          caches.match(e.request).then(r => r || fetch(e.request).catch(() => caches.match('/')))
+        );
+      });
+    `;
+    const blob = new Blob([swCode], { type: 'application/javascript' });
+    const swUrl = URL.createObjectURL(blob);
+    navigator.serviceWorker.register(swUrl).catch(() => {});
+  }
+
+  // ── MANIFEST (inline) ────────────────────────────────────────────────────
+  const manifest = {
+    name: "BK Training",
+    short_name: "BK Training",
+    start_url: ".",
+    display: "standalone",
+    background_color: "#0a0a0a",
+    theme_color: "#0a0a0a",
+    icons: [{
+      src: "data:image/svg+xml," + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' rx='40' fill='%230a0a0a'/><text x='96' y='130' font-size='100' text-anchor='middle' fill='%23E8FF47' font-family='system-ui' font-weight='900'>B</text></svg>`),
+      sizes: "192x192", type: "image/svg+xml", purpose: "any maskable"
+    }]
+  };
+  const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+  const manifestUrl = URL.createObjectURL(manifestBlob);
+  const link = document.createElement('link');
+  link.rel = 'manifest'; link.href = manifestUrl;
+  document.head.appendChild(link);
+  </script>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+
+<script>
+const { useState, useEffect, useRef } = React;
+
+// ── DATA ─────────────────────────────────────────────────────────────────────
+
+const BLOCKS = [
+  { id:1, label:"Block 1", sub:"볼륨",   weeks:[1,2,3,4],  rpe:"RPE 7-8", rep:"10-15회" },
+  { id:2, label:"Block 2", sub:"강도",   weeks:[5,6,7,8],  rpe:"RPE 8-9", rep:"6-10회"  },
+  { id:3, label:"Block 3", sub:"고중량", weeks:[9,10,11],  rpe:"RPE 8-9", rep:"4-6회"   },
+  { id:4, label:"Block 4", sub:"디로드", weeks:[12],       rpe:"RPE 5-6", rep:"10-12회" },
+];
+
+const SESSIONS = [
+  { id:"d1", label:"D1", name:"하체 전면", color:"#E8FF47" },
+  { id:"d2", label:"D2", name:"상체 푸시", color:"#FF6B6B" },
+  { id:"d3", label:"D3", name:"풀 + 팔",  color:"#47C9FF" },
+  { id:"d4", label:"D4", name:"하체 후면", color:"#B47AFF" },
+  { id:"d5", label:"D5", name:"풀 + 코어", color:"#FF9F47" },
+];
+
+const MODS = {
+  1:{ sm:1,    rm:1,    wm:1   },
+  2:{ sm:1,    rm:0.75, wm:1.1 },
+  3:{ sm:0.85, rm:0.55, wm:1.2 },
+  4:{ sm:0.75, rm:1,    wm:0.7 },
+};
+
+const BASE = {
+  d1:[
+    { name:"고블릿 스쿼트",         tag:"워밍업", sets:2, reps:15, weight:12.5, rpe:6      },
+    { name:"불가리안 스플릿 스쿼트", tag:"메인",   sets:4, reps:10, weight:12.5, rpe:"7-8"  },
+    { name:"루마니안 데드리프트",    tag:"보조",   sets:3, reps:12, weight:15,   rpe:7      },
+    { name:"런지 (덤벨)",           tag:"보조",   sets:3, reps:12, weight:12.5, rpe:7      },
+    { name:"레그컬 (라잉)",          tag:"보조",   sets:3, reps:15, weight:null, rpe:7      },
+    { name:"스탠딩 카프레이즈",      tag:"마무리", sets:3, reps:20, weight:0,    rpe:7      },
+  ],
+  d2:[
+    { name:"덤벨 벤치프레스",    tag:"메인",   sets:4, reps:12, weight:15,   rpe:"7-8" },
+    { name:"인클라인 덤벨프레스", tag:"메인",   sets:3, reps:12, weight:12.5, rpe:7     },
+    { name:"아놀드프레스",        tag:"보조",   sets:3, reps:12, weight:null, rpe:7     },
+    { name:"레터럴 레이즈",       tag:"보조",   sets:3, reps:15, weight:4,    rpe:7     },
+    { name:"리어델트 플라이",     tag:"보조",   sets:3, reps:15, weight:null, rpe:7     },
+    { name:"딥스 (트라이셉)",     tag:"마무리", sets:3, reps:12, weight:0,    rpe:7     },
+  ],
+  d3:[
+    { name:"친업 / 밴드 풀업",          tag:"메인", sets:4, reps:8,  weight:0,    rpe:"7-8" },
+    { name:"덤벨로우",                  tag:"메인", sets:4, reps:12, weight:15,   rpe:7     },
+    { name:"스트레이트암 풀다운 (밴드)", tag:"보조", sets:3, reps:15, weight:0,    rpe:7     },
+    { name:"덤벨컬",                    tag:"팔",   sets:3, reps:12, weight:12.5, rpe:7     },
+    { name:"해머컬",                    tag:"팔",   sets:2, reps:15, weight:null, rpe:7     },
+    { name:"트라이셉 푸시다운 (밴드)",  tag:"팔",   sets:3, reps:15, weight:0,    rpe:7     },
+    { name:"오버헤드 트라이셉 익스텐션",tag:"팔",   sets:3, reps:12, weight:null, rpe:7     },
+  ],
+  d4:[
+    { name:"힙쓰러스트 (바벨)",  tag:"메인",   sets:4, reps:12, weight:null, rpe:"7-8" },
+    { name:"루마니안 데드리프트", tag:"보조",   sets:3, reps:12, weight:15,   rpe:7     },
+    { name:"레그컬 (라잉)",      tag:"보조",   sets:3, reps:15, weight:null, rpe:7     },
+    { name:"런지 (덤벨)",        tag:"보조",   sets:2, reps:12, weight:12.5, rpe:6     },
+    { name:"시티드 카프레이즈",  tag:"마무리", sets:3, reps:20, weight:0,    rpe:7     },
+  ],
+  d5:[
+    { name:"덤벨로우",                  tag:"메인",     sets:4, reps:12, weight:15,   rpe:"7-8" },
+    { name:"친업 / 밴드 풀업",          tag:"보조",     sets:3, reps:8,  weight:0,    rpe:7     },
+    { name:"스트레이트암 풀다운 (밴드)", tag:"보조",    sets:3, reps:15, weight:0,    rpe:7     },
+    { name:"인클라인 덤벨프레스",       tag:"푸시보조", sets:3, reps:15, weight:12.5, rpe:"6-7" },
+    { name:"레터럴 레이즈",             tag:"어깨",     sets:3, reps:15, weight:4,    rpe:7     },
+    { name:"리어델트 플라이",           tag:"어깨",     sets:3, reps:15, weight:null, rpe:7     },
+    { name:"플랭크",                    tag:"코어",     sets:3, reps:"45초", weight:0, rpe:null  },
+    { name:"행잉 레그레이즈",           tag:"코어",     sets:3, reps:10, weight:0,    rpe:null  },
+    { name:"AB 휠",                     tag:"코어",     sets:3, reps:8,  weight:0,    rpe:null  },
+  ],
+};
+
+const TAG_COLOR = {
+  워밍업:"#6B7280", 메인:"#E8FF47", 보조:"#47C9FF", 마무리:"#9CA3AF",
+  팔:"#FF9F47", 푸시보조:"#FF6B6B", 어깨:"#B47AFF", 코어:"#34D399",
+};
+
+function buildExercises(dayId, blockId) {
+  const m = MODS[blockId];
+  return BASE[dayId].map(ex => ({
+    ...ex,
+    sets: Math.round(ex.sets * m.sm),
+    reps: typeof ex.reps === "number" ? Math.round(ex.reps * m.rm) : ex.reps,
+    weight: ex.weight !== null && ex.weight > 0
+      ? Math.round(ex.weight * m.wm * 2) / 2
+      : ex.weight,
+  }));
+}
+
+const fmtW = w => w === null ? "확인" : w === 0 ? "BW" : w + "kg";
+const fmtR = r => typeof r === "string" ? r : r + "회";
+
+// ── STORAGE ──────────────────────────────────────────────────────────────────
+const SK = "bkv7";
+const loadSaved = () => { try { const r = localStorage.getItem(SK); return r ? JSON.parse(r) : {}; } catch { return {}; } };
+const persist = s => { try { localStorage.setItem(SK, JSON.stringify(s)); } catch {} };
+
+// ── BEEP ─────────────────────────────────────────────────────────────────────
+function beep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.18, 0.36].forEach(function(d) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.connect(g); g.connect(ctx.destination);
+      o.frequency.value = 880;
+      g.gain.setValueAtTime(0.35, ctx.currentTime + d);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + d + 0.14);
+      o.start(ctx.currentTime + d); o.stop(ctx.currentTime + d + 0.15);
+    });
+  } catch(e) {}
+}
+
+// ── REST TIMER ────────────────────────────────────────────────────────────────
+function RestTimer(props) {
+  const startRef = props.startRef;
+  const PRESETS  = [60, 90, 120, 180];
+  const PLABELS  = ["1분", "1.5분", "2분", "3분"];
+
+  const [preset,   setPreset]   = useState(90);
+  const [timeLeft, setTimeLeft] = useState(null);
+  const [running,  setRunning]  = useState(false);
+  const [flash,    setFlash]    = useState(false);
+
+  const presetRef = useRef(90);
+  const ivRef     = useRef(null);
+
+  useEffect(function() { presetRef.current = preset; }, [preset]);
+
+  useEffect(function() {
+    startRef.current = function() {
+      clearInterval(ivRef.current);
+      const dur = presetRef.current;
+      setTimeLeft(dur);
+      setRunning(true);
+      setFlash(true);
+      setTimeout(function() { setFlash(false); }, 600);
+    };
+  });
+
+  useEffect(function() {
+    if (!running) return;
+    ivRef.current = setInterval(function() {
+      setTimeLeft(function(prev) {
+        if (prev <= 1) {
+          clearInterval(ivRef.current);
+          setRunning(false);
+          beep();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return function() { clearInterval(ivRef.current); };
+  }, [running]);
+
+  function stop()  { clearInterval(ivRef.current); setRunning(false); setTimeLeft(null); }
+  function start() { clearInterval(ivRef.current); setTimeLeft(preset); setRunning(true); }
+
+  const display = timeLeft !== null ? timeLeft : preset;
+  const mm = String(Math.floor(display / 60)).padStart(2, "0");
+  const ss = String(display % 60).padStart(2, "0");
+  const pct  = timeLeft !== null ? timeLeft / preset : 1;
+  const circ = 2 * Math.PI * 28;
+  const dash = pct * circ;
+
+  return React.createElement("div", {
+    style: {
+      position:"fixed", bottom:0, left:0, right:0, zIndex:100,
+      background:"linear-gradient(to top,#0a0a0a 75%,transparent)",
+      paddingTop:18, paddingLeft:16, paddingRight:16,
+      paddingBottom:"calc(20px + env(safe-area-inset-bottom))",
+    }
+  },
+    React.createElement("div", {
+      style: {
+        maxWidth:480, margin:"0 auto", background:"#111",
+        border:"1px solid " + (flash ? "#E8FF47" : "#1e1e1e"),
+        borderRadius:20, padding:"14px 18px",
+        display:"flex", alignItems:"center", gap:14,
+        boxShadow: flash ? "0 0 22px rgba(232,255,71,.28)" : "none",
+        transition:"border-color .3s,box-shadow .3s",
+      }
+    },
+      // ring
+      React.createElement("div", {
+        onClick: running ? stop : start,
+        style: { position:"relative", flexShrink:0, cursor:"pointer", width:68, height:68 }
+      },
+        React.createElement("svg", { width:68, height:68, style:{ transform:"rotate(-90deg)" } },
+          React.createElement("circle", { cx:34, cy:34, r:28, fill:"none", stroke:"#1e1e1e", strokeWidth:4 }),
+          React.createElement("circle", {
+            cx:34, cy:34, r:28, fill:"none",
+            stroke: running ? "#E8FF47" : "#2a2a2a", strokeWidth:4,
+            strokeDasharray: dash + " " + circ, strokeLinecap:"round",
+            style:{ transition:"stroke-dasharray 1s linear,stroke .3s" }
+          })
+        ),
+        React.createElement("div", {
+          style: {
+            position:"absolute", inset:0,
+            display:"flex", alignItems:"center", justifyContent:"center",
+            fontFamily:"monospace", fontSize:13, fontWeight:700, letterSpacing:1,
+            color: running ? "#E8FF47" : "#555",
+          }
+        }, mm + ":" + ss)
+      ),
+      // presets
+      React.createElement("div", { style:{ flex:1 } },
+        React.createElement("div", {
+          style:{ fontSize:9, letterSpacing:2, fontFamily:"monospace", marginBottom:8,
+            color: running ? "#E8FF47" : "#444", transition:"color .3s" }
+        }, running ? "RESTING..." : "REST TIMER"),
+        React.createElement("div", { style:{ display:"flex", gap:6, flexWrap:"wrap" } },
+          PRESETS.map(function(p, i) {
+            return React.createElement("button", {
+              key: p,
+              onClick: function() { setPreset(p); if (!running) setTimeLeft(null); },
+              style: {
+                padding:"5px 10px", borderRadius:8, border:"none", cursor:"pointer",
+                fontSize:12, fontWeight:700, fontFamily:"monospace",
+                background: preset === p ? "#E8FF47" : "#1a1a1a",
+                color: preset === p ? "#0a0a0a" : "#555",
+                transition:"all .15s",
+              }
+            }, PLABELS[i]);
+          })
+        )
+      ),
+      // play/stop button
+      React.createElement("button", {
+        onClick: running ? stop : start,
+        style: {
+          width:42, height:42, borderRadius:"50%", border:"none", cursor:"pointer",
+          background: running ? "#1a1a1a" : "#E8FF47",
+          color: running ? "#E8FF47" : "#0a0a0a",
+          fontSize:16, flexShrink:0,
+          display:"flex", alignItems:"center", justifyContent:"center",
+          transition:"all .2s",
+        }
+      }, running ? "■" : "▶")
+    )
+  );
+}
+
+// ── EXERCISE CARD ─────────────────────────────────────────────────────────────
+function ExerciseCard(props) {
+  const ex = props.ex;
+  const exIdx = props.exIdx;
+  const checks = props.checks;
+  const onCheck = props.onCheck;
+  const sessionColor = props.sessionColor;
+  const onSetDone = props.onSetDone;
+
+  const [open, setOpen] = useState(true);
+  const accent    = TAG_COLOR[ex.tag] || sessionColor;
+  const doneCount = checks.filter(Boolean).length;
+  const allDone   = doneCount === ex.sets;
+
+  function handleCheck(si) {
+    const wasUnchecked = !checks[si];
+    onCheck(exIdx, si);
+    if (wasUnchecked && onSetDone) onSetDone();
+  }
+
+  const setRows = Array.from({ length: ex.sets }, function(_, si) {
+    const done = !!checks[si];
+    return React.createElement("div", {
+      key: si,
+      onClick: function(e) { e.stopPropagation(); handleCheck(si); },
+      style: {
+        display:"flex", alignItems:"center", gap:10,
+        padding:"9px 10px", borderRadius:8, marginBottom:5,
+        background: done ? "rgba(255,255,255,.03)" : "#181818",
+        border: "1px solid " + (done ? "rgba(255,255,255,.07)" : "#222"),
+        cursor:"pointer", userSelect:"none",
+        WebkitUserSelect:"none",
+        transition:"background .15s,border-color .15s",
+      }
+    },
+      // checkbox
+      React.createElement("div", {
+        style: {
+          width:20, height:20, borderRadius:5, flexShrink:0,
+          border: "2px solid " + (done ? accent : "#333"),
+          background: done ? accent : "transparent",
+          display:"flex", alignItems:"center", justifyContent:"center",
+          transition:"all .15s",
+        }
+      },
+        done ? React.createElement("svg", { width:10, height:8, viewBox:"0 0 10 8", fill:"none" },
+          React.createElement("path", { d:"M1 3.5L3.8 7L9 1", stroke:"#0a0a0a", strokeWidth:2, strokeLinecap:"round", strokeLinejoin:"round" })
+        ) : null
+      ),
+      // label
+      React.createElement("span", {
+        style: {
+          fontFamily:"monospace", fontSize:12, fontWeight:700, letterSpacing:1,
+          color: done ? "#444" : "#777",
+          textDecoration: done ? "line-through" : "none",
+          transition:"all .15s",
+        }
+      }, "SET " + (si + 1)),
+      // reps
+      React.createElement("span", {
+        style: { marginLeft:"auto", fontFamily:"monospace", fontSize:11, color: done ? "#333" : "#555" }
+      }, fmtR(ex.reps))
+    );
+  });
+
+  return React.createElement("div", {
+    style: {
+      background: allDone ? "rgba(232,255,71,.03)" : "#111",
+      border: "1px solid " + (allDone ? "rgba(232,255,71,.18)" : "#1e1e1e"),
+      borderRadius:14, marginBottom:10, overflow:"hidden",
+      transition:"all .2s",
+    }
+  },
+    // header
+    React.createElement("div", {
+      onClick: function() { setOpen(function(v) { return !v; }); },
+      style: { padding:"12px 14px", cursor:"pointer", display:"flex", alignItems:"center", gap:8, position:"relative" }
+    },
+      React.createElement("div", {
+        style: {
+          position:"absolute", left:0, top:"18%", bottom:"18%", width:3, borderRadius:4,
+          background: allDone ? "#222" : accent, transition:"background .2s",
+        }
+      }),
+      React.createElement("div", { style:{ paddingLeft:8, flex:1, minWidth:0 } },
+        React.createElement("div", {
+          style:{ fontSize:9, fontWeight:700, letterSpacing:2, color:accent, fontFamily:"monospace" }
+        }, ex.tag.toUpperCase()),
+        React.createElement("div", {
+          style:{
+            fontSize:14, fontWeight:700, marginTop:2,
+            color: allDone ? "#444" : "#f0f0f0",
+            textDecoration: allDone ? "line-through" : "none",
+            whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis",
+            transition:"all .2s",
+          }
+        }, ex.name)
+      ),
+      React.createElement("div", { style:{ display:"flex", gap:5, alignItems:"center", flexShrink:0 } },
+        React.createElement("span", {
+          style:{ background:"#1a1a1a", borderRadius:6, padding:"4px 8px", fontSize:10, fontFamily:"monospace", color:"#666", fontWeight:700 }
+        }, fmtW(ex.weight)),
+        ex.rpe !== null ? React.createElement("span", {
+          style:{ background:"#1a1a1a", borderRadius:6, padding:"4px 8px", fontSize:10, fontFamily:"monospace", color:"#555" }
+        }, "RPE " + ex.rpe) : null,
+        React.createElement("span", {
+          style:{
+            borderRadius:20, padding:"4px 8px", minWidth:36, textAlign:"center",
+            fontSize:10, fontFamily:"monospace", fontWeight:800,
+            background: allDone ? accent : "#1a1a1a",
+            color: allDone ? "#0a0a0a" : "#555",
+            transition:"all .2s",
+          }
+        }, doneCount + "/" + ex.sets),
+        React.createElement("span", {
+          style:{
+            color:"#333", fontSize:10, display:"inline-block",
+            transform: open ? "rotate(180deg)" : "rotate(0deg)",
+            transition:"transform .2s",
+          }
+        }, "▼")
+      )
+    ),
+    // set rows
+    open ? React.createElement("div", { style:{ padding:"2px 14px 12px" } }, ...setRows) : null
+  );
+}
+
+// ── APP ───────────────────────────────────────────────────────────────────────
+function App() {
+  const [saved,       setSaved]       = useState(function() { return loadSaved(); });
+  const [activeBlock, setActiveBlock] = useState(1);
+  const [activeWeek,  setActiveWeek]  = useState(1);
+  const [activeDay,   setActiveDay]   = useState("d1");
+
+  const startTimerRef = useRef(null);
+
+  const curBlock  = BLOCKS.find(function(b) { return b.id === activeBlock; });
+  const exercises = buildExercises(activeDay, activeBlock);
+  const session   = SESSIONS.find(function(s) { return s.id === activeDay; });
+  const ck        = "b" + activeBlock + "_w" + activeWeek + "_" + activeDay;
+
+  function getChecks(ei, totalSets) {
+    const raw = (saved[ck] && saved[ck][ei]) || {};
+    return Array.from({ length: totalSets }, function(_, si) { return !!raw[si]; });
+  }
+
+  function handleCheck(ei, si) {
+    const cur = (saved[ck] && saved[ck][ei]) || {};
+    const newEi = Object.assign({}, cur);
+    newEi[si] = !cur[si];
+    const newCk = Object.assign({}, saved[ck] || {});
+    newCk[ei] = newEi;
+    const next = Object.assign({}, saved);
+    next[ck] = newCk;
+    setSaved(next);
+    persist(next);
+  }
+
+  function fireTimer() {
+    if (startTimerRef.current) startTimerRef.current();
+  }
+
+  const totalSets = exercises.reduce(function(s, ex) { return s + ex.sets; }, 0);
+  const doneSets  = exercises.reduce(function(acc, ex, ei) {
+    return acc + getChecks(ei, ex.sets).filter(Boolean).length;
+  }, 0);
+  const pct = totalSets > 0 ? Math.round((doneSets / totalSets) * 100) : 0;
+
+  return React.createElement("div", {
+    style:{ background:"#0a0a0a", minHeight:"100vh", color:"#f0f0f0", fontFamily:"system-ui,sans-serif", maxWidth:480, margin:"0 auto" }
+  },
+    // HEADER
+    React.createElement("div", { style:{ padding:"24px 16px 0", background:"linear-gradient(to bottom,#0d0d0d,#0a0a0a)" } },
+      // title row
+      React.createElement("div", { style:{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:20 } },
+        React.createElement("div", null,
+          React.createElement("div", { style:{ fontSize:10, letterSpacing:3, color:"#444", fontFamily:"monospace" } }, "BK TRAINING"),
+          React.createElement("div", { style:{ fontSize:26, fontWeight:800, letterSpacing:-1, lineHeight:1.1, marginTop:4 } }, session.name)
+        ),
+        React.createElement("div", { style:{ background:"#111", border:"1px solid #1e1e1e", borderRadius:12, padding:"8px 14px", textAlign:"right" } },
+          React.createElement("div", { style:{ fontSize:9, color:"#444", letterSpacing:2, fontFamily:"monospace" } }, "PROGRESS"),
+          React.createElement("div", { style:{ fontSize:22, fontWeight:800, fontFamily:"monospace", marginTop:2, color: pct===100 ? "#E8FF47" : "#f0f0f0" } }, pct + "%")
+        )
+      ),
+      // progress bar
+      React.createElement("div", { style:{ height:2, background:"#1a1a1a", borderRadius:2, marginBottom:20 } },
+        React.createElement("div", { style:{ height:"100%", width:pct+"%", background:session.color, borderRadius:2, transition:"width .4s" } })
+      ),
+      // block tabs
+      React.createElement("div", { style:{ display:"flex", gap:6, marginBottom:14 } },
+        BLOCKS.map(function(b) {
+          return React.createElement("button", {
+            key: b.id,
+            onClick: function() { setActiveBlock(b.id); setActiveWeek(b.weeks[0]); },
+            style:{
+              flex:1, padding:"8px 4px", borderRadius:10, border:"none", cursor:"pointer",
+              background: activeBlock===b.id ? "#E8FF47" : "#111",
+              color: activeBlock===b.id ? "#0a0a0a" : "#555",
+              transition:"all .2s",
+            }
+          },
+            React.createElement("div", { style:{ fontSize:10, fontWeight:800, fontFamily:"monospace" } }, b.label),
+            React.createElement("div", { style:{ fontSize:9, opacity:.7, fontFamily:"monospace" } }, b.sub)
+          );
+        })
+      ),
+      // block meta
+      React.createElement("div", { style:{ display:"flex", gap:8, marginBottom:16 } },
+        [curBlock.rpe, curBlock.rep].map(function(v) {
+          return React.createElement("span", {
+            key: v,
+            style:{ background:"#111", border:"1px solid #1e1e1e", borderRadius:6, padding:"4px 8px", fontSize:10, fontFamily:"monospace", color:"#555" }
+          }, v);
+        })
+      ),
+      // week tabs
+      React.createElement("div", { style:{ display:"flex", gap:5, marginBottom:14, overflowX:"auto" } },
+        curBlock.weeks.map(function(w) {
+          return React.createElement("button", {
+            key: w,
+            onClick: function() { setActiveWeek(w); },
+            style:{
+              flexShrink:0, padding:"6px 12px", borderRadius:8, border:"none", cursor:"pointer",
+              background: activeWeek===w ? "#1a1a1a" : "transparent",
+              color: activeWeek===w ? "#f0f0f0" : "#444",
+              outline: activeWeek===w ? "1px solid #2a2a2a" : "none",
+              fontFamily:"monospace", fontSize:11, fontWeight:700, transition:"all .2s",
+            }
+          }, w + "주");
+        })
+      ),
+      // day tabs
+      React.createElement("div", { style:{ display:"flex", gap:6, marginBottom:4 } },
+        SESSIONS.map(function(s) {
+          return React.createElement("button", {
+            key: s.id,
+            onClick: function() { setActiveDay(s.id); },
+            style:{
+              flex:1, padding:"10px 2px", borderRadius:10, border:"none", cursor:"pointer",
+              background: activeDay===s.id ? s.color : "#111",
+              color: activeDay===s.id ? "#0a0a0a" : "#444",
+              transition:"all .2s",
+            }
+          },
+            React.createElement("div", { style:{ fontSize:11, fontWeight:800, fontFamily:"monospace" } }, s.label),
+            React.createElement("div", { style:{ fontSize:8, opacity:.75, marginTop:1 } }, s.name.slice(0,4))
+          );
+        })
+      )
+    ),
+    // EXERCISE LIST
+    React.createElement("div", { style:{ padding:"16px 16px 180px" } },
+      React.createElement("div", { style:{ fontSize:10, letterSpacing:3, color:"#333", fontFamily:"monospace", marginBottom:12 } },
+        "SETS — " + doneSets + "/" + totalSets
+      ),
+      exercises.map(function(ex, i) {
+        return React.createElement(ExerciseCard, {
+          key: activeBlock + "-" + activeWeek + "-" + activeDay + "-" + i,
+          ex: ex, exIdx: i,
+          checks: getChecks(i, ex.sets),
+          onCheck: handleCheck,
+          sessionColor: session.color,
+          onSetDone: fireTimer,
+        });
+      }),
+      pct === 100 ? React.createElement("div", {
+        style:{ textAlign:"center", padding:"24px 0", color:"#E8FF47", fontSize:13, fontFamily:"monospace", letterSpacing:2 }
+      }, "✓ SESSION COMPLETE") : null
+    ),
+    // TIMER
+    React.createElement(RestTimer, { startRef: startTimerRef })
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(App));
+</script>
+</body>
+</html>
